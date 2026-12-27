@@ -1,0 +1,103 @@
+$ secret_guard.py scan memory/
+memory/2026-12-20.md:3  anthropic-key  sk-a...(len 58)
+memory/2026-12-20.md:4  slack-token  xoxb...(len 51)
+memory/2026-12-20.md:5  stripe-key  sk_l...(len 33)
+memory/2026-12-20.md:6  url-password  Zk2R...(len 16)
+memory/MEMORY.md:4  anthropic-key  sk-a...(len 58)
+memory/MEMORY.md:5  openai-key  sk-p...(len 61)
+memory/MEMORY.md:6  github-token  ghp_...(len 40)
+memory/MEMORY.md:7  password  Suns...(len 15)
+memory/config/app.json:3  github-token  gith...(len 68)
+memory/logs/agent.log:1  bearer-token  Zk2R...(len 37)
+memory/notes/credentials.md:3  aws-access-key  AKIA...(len 20)
+memory/notes/credentials.md:4  aws-secret-key  wJq7...(len 40)
+memory/notes/credentials.md:6  google-api-key  AIza...(len 39)
+memory/notes/credentials.md:7  discord-token  MTAx...(len 67)
+memory/notes/credentials.md:10  password  pa\"...(len 19)
+memory/notes/credentials.md:12  jwt  eyJh...(len 153)
+memory/notes/credentials.md:15  private-key  ----...(len 3271)
+secret-guard: 17 possible secret(s) in 5 file(s). Values are masked above.
+Fix: python3 secret_guard.py redact <files> --apply   (or add `secret-guard:ignore` to a line that is fine)
+[exit 1]
+
+$ secret_guard.py redact memory/            # dry run
+memory/2026-12-20.md:3  anthropic-key  sk-a...(len 58)  ->  anthropic-key-1 (new)
+memory/2026-12-20.md:4  slack-token  xoxb...(len 51)  ->  slack-token-1 (new)
+memory/2026-12-20.md:5  stripe-key  sk_l...(len 33)  ->  stripe-key-1 (new)
+memory/2026-12-20.md:6  url-password  Zk2R...(len 16)  ->  url-password-1 (new)
+memory/MEMORY.md:4  anthropic-key  sk-a...(len 58)  ->  anthropic-key-1 (same value as above, one entry)
+memory/MEMORY.md:5  openai-key  sk-p...(len 61)  ->  openai-key-1 (new)
+memory/MEMORY.md:6  github-token  ghp_...(len 40)  ->  github-token-1 (new)
+memory/MEMORY.md:7  password  Suns...(len 15)  ->  password-1 (new)
+memory/config/app.json:3  github-token  gith...(len 68)  ->  github-token-2 (new)
+memory/logs/agent.log:1  bearer-token  Zk2R...(len 37)  ->  bearer-token-1 (new)
+memory/notes/credentials.md:3  aws-access-key  AKIA...(len 20)  ->  aws-access-key-1 (new)
+memory/notes/credentials.md:4  aws-secret-key  wJq7...(len 40)  ->  aws-secret-key-1 (new)
+memory/notes/credentials.md:6  google-api-key  AIza...(len 39)  ->  google-api-key-1 (new)
+memory/notes/credentials.md:7  discord-token  MTAx...(len 67)  ->  discord-token-1 (new)
+memory/notes/credentials.md:10  password  pa\"...(len 19)  ->  password-2 (new)
+memory/notes/credentials.md:12  jwt  eyJh...(len 153)  ->  jwt-1 (new)
+memory/notes/credentials.md:15  private-key  ----...(len 3271)  ->  private-key-1 (new)
+Dry run: 17 secret(s) in 5 file(s) would be moved. Nothing was changed. Re-run with --apply.
+
+$ diff -r memory/ <untouched copy>
+identical: the dry run changed nothing
+
+$ secret_guard.py redact memory/ --apply
+rewrote memory/2026-12-20.md: 4 secret(s) moved to Keychain
+rewrote memory/MEMORY.md: 4 secret(s) moved to Keychain
+rewrote memory/config/app.json: 1 secret(s) moved to Keychain
+rewrote memory/logs/agent.log: 1 secret(s) moved to Keychain
+rewrote memory/notes/credentials.md: 7 secret(s) moved to Keychain
+Done: 17 secret(s) in 5 file(s) moved to Keychain (service 'istep-secret-guard-test').
+
+$ secret_guard.py scan memory/
+No secrets found.
+[exit 0]
+
+$ secret_guard.py redact memory/ --apply    # second time
+Done: 0 secret(s) in 0 file(s) moved to Keychain (service 'istep-secret-guard-test').
+
+$ secret_guard.py list
+istep-secret-guard-test/anthropic-key-1  anthropic-key  keychain  2026-12-26
+istep-secret-guard-test/aws-access-key-1  aws-access-key  keychain  2026-12-26
+istep-secret-guard-test/aws-secret-key-1  aws-secret-key  keychain  2026-12-26
+istep-secret-guard-test/bearer-token-1  bearer-token  keychain  2026-12-26
+istep-secret-guard-test/discord-token-1  discord-token  keychain  2026-12-26
+istep-secret-guard-test/github-token-1  github-token  keychain  2026-12-26
+istep-secret-guard-test/github-token-2  github-token  keychain  2026-12-26
+istep-secret-guard-test/google-api-key-1  google-api-key  keychain  2026-12-26
+istep-secret-guard-test/jwt-1  jwt  keychain  2026-12-26
+istep-secret-guard-test/openai-key-1  openai-key  keychain  2026-12-26
+istep-secret-guard-test/password-1  password  keychain  2026-12-26
+istep-secret-guard-test/password-2  password  keychain  2026-12-26
+istep-secret-guard-test/private-key-1  private-key  keychain  2026-12-26
+istep-secret-guard-test/slack-token-1  slack-token  keychain  2026-12-26
+istep-secret-guard-test/stripe-key-1  stripe-key  keychain  2026-12-26
+istep-secret-guard-test/url-password-1  url-password  keychain  2026-12-26
+round-trip check: 17 values match byte for byte, 0 mismatches
+$ delete every test entry
+deleted istep-secret-guard-test/anthropic-key-1
+deleted istep-secret-guard-test/aws-access-key-1
+deleted istep-secret-guard-test/aws-secret-key-1
+deleted istep-secret-guard-test/bearer-token-1
+deleted istep-secret-guard-test/discord-token-1
+deleted istep-secret-guard-test/github-token-1
+deleted istep-secret-guard-test/github-token-2
+deleted istep-secret-guard-test/google-api-key-1
+deleted istep-secret-guard-test/jwt-1
+deleted istep-secret-guard-test/openai-key-1
+deleted istep-secret-guard-test/password-1
+deleted istep-secret-guard-test/password-2
+deleted istep-secret-guard-test/private-key-1
+deleted istep-secret-guard-test/slack-token-1
+deleted istep-secret-guard-test/stripe-key-1
+deleted istep-secret-guard-test/url-password-1
+
+$ secret_guard.py list
+(empty)
+[exit 0]
+
+Keychain entries still carrying service istep-secret-guard-test: 0
+direct lookup:
+security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.

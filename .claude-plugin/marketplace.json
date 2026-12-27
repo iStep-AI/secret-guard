@@ -1,0 +1,8 @@
+{
+  "name": "istep-secret-guard",
+  "description": "iStep Secret Guard: keep API keys, tokens and passwords out of your agent's memory files.",
+  "owner": { "name": "iStep", "url": "https://istep.dev" },
+  "plugins": [
+    { "name": "secret-guard", "source": "./", "description": "Find secrets in memory files, notes and logs, move them into your OS secret store, and leave a pointer." }
+  ]
+}
