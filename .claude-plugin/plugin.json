@@ -1,7 +1,7 @@
 {
   "name": "secret-guard",
   "displayName": "iStep Secret Guard",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Keeps API keys, tokens and passwords out of your AI agent's memory files, notes and logs. Finds them, moves each into your OS secret store (Keychain, libsecret, 1Password) and leaves a pointer. Free, by iStep.",
   "author": { "name": "iStep", "url": "https://istep.dev" },
   "homepage": "https://github.com/iStep-AI/secret-guard",

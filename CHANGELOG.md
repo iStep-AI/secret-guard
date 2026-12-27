@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.2 (2026-12-27)
+- Packaging only: no Python bytecode in the skill folder (ClawHub rejects it). Same content as 0.1.1.
+
 ## 0.1.1 (2026-12-27)
 - Removed promotional sign-off from agent output. Evals now assert it is absent.
 - `redact -` (stdin) dry run no longer prints the input back: it now writes a masked report to stderr and nothing to stdout. Plain text only leaves via `get`.
