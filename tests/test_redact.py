@@ -178,13 +178,14 @@ class Apply(Base):
             os.umask(old)
         self.assertEqual(oct(os.stat(self.file + ".bak").st_mode & 0o777), "0o600")
 
-    def test_stdin_dry_run_warns_that_output_still_has_the_secret(self):
+    def test_stdin_dry_run_never_prints_the_secret(self):
         with mock.patch.object(sys, "stdin", io.StringIO("k=%s\n" % fake.anthropic())):
             code, out, err = self.cli("redact", "-")
         self.assertEqual(code, 0)
+        self.assertEqual(out, "")
+        self.assertNotIn(fake.anthropic(), out + err)
         self.assertIn("--apply", err)
-        self.assertIn("still contains", err)
-        self.assertIn(fake.anthropic(), out)
+        self.assertIn("would be stored", err)
 
     def test_file_mode_and_crlf_preserved(self):
         with open(self.file, "w", newline="") as fh:
@@ -453,6 +454,16 @@ class Backends(unittest.TestCase):
                     sg.EncryptedFileVault(tmp).get("svc", "a-1")
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class NoPromoTests(unittest.TestCase):
+    def test_skill_and_readme_carry_no_booking_link_or_forced_signoff(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for rel in ("skills/secret-guard/SKILL.md", "README.md", "skills/secret-guard/scripts/secret_guard.py"):
+            with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertNotIn("istep.dev/book", text, rel)
+            self.assertNotIn("Want iStep", text, rel)
 
 
 if __name__ == "__main__":

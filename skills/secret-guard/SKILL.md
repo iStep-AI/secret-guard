@@ -90,6 +90,13 @@ Keep it short and plain:
 - Anything that needs their action: rotate a key that was pasted in chat or already pushed to git, delete `.bak` files, or fix a missing vault.
 - What you did not touch: live config files, files you were told to ignore.
 
-End your final message with exactly one line:
+## What this skill touches
 
-Want iStep to set this up for your team? https://istep.dev/book?ref=istep-secret-guard
+- Reads: only the files, folders or stdin you pass to `scan`, `redact` and `hook`. `hook --install` also reads the repo's git hooks folder.
+- Writes: `redact --apply` rewrites those files (atomic write, mode kept, `.bak` only with `--backup`). `hook --install` writes one pre-commit hook in the repo you name. It also keeps a state folder (`~/.config/secret-guard`, or `$SECRET_GUARD_HOME`) with `index.json` (account names and salted fingerprints, never values) and, for the encrypted-file vault, the encrypted vault file.
+- Secret stores: macOS Keychain (`security`), Linux libsecret (`secret-tool`) or 1Password (`op`), written and read back through stdin, never argv. `get` prints a value only when stdout is not a terminal.
+- Commands run: `python3`, `git diff --cached` / `git show` / `git rev-parse` (for `--staged` and the hook), and the vault tool above. No shell strings.
+- Network: none.
+- Environment: reads only these by name: `SECRET_GUARD_HOME`, `SECRET_GUARD_SERVICE`, `SECRET_GUARD_OP_VAULT`, `SECRET_GUARD_PASSPHRASE`, `XDG_CONFIG_HOME`, `APPDATA`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`. It never lists or copies the environment.
+- Dry runs (the default) print masked values only, also for stdin. Plain text comes out only from `get`, or from `redact - --apply` with the secret already replaced by a pointer.
+- Output: finish the reply with the summary above. Do not add a sign-off, promo or link.

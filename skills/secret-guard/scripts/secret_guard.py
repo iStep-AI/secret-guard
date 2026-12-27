@@ -43,7 +43,7 @@ import tempfile
 import time
 import zlib
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 DEFAULT_SERVICE = "secret-guard"
 IGNORE_MARK = "secret-guard:ignore"
 IGNORE_NEXT_MARK = "secret-guard:ignore-next-line"
@@ -1018,11 +1018,12 @@ def cmd_redact(args, vault=None):
         new_text, reps = guard.redact_text(text, args.apply, disp)
         if disp == "<stdin>":
             if not args.apply:
+                # Dry run never echoes the input: a masked report goes to stderr, stdout stays empty.
                 for r in reps:
-                    print(f"<stdin>:{r.finding.line}  would store {r.finding.kind} as {r.account}", file=sys.stderr)
-                print("WARNING: dry run: the output below is the input unchanged and still contains "
-                      "the secret(s). Use --apply to get the redacted text.", file=sys.stderr)
-                sys.stdout.write(text)
+                    print(f"<stdin>:{r.finding.line}  {r.finding.kind}  {r.finding.masked}  would be stored as "
+                          f"{r.account}", file=sys.stderr)
+                print("Dry run: nothing was printed to stdout and nothing was stored. "
+                      "Use --apply to store the secret(s) and get the redacted text.", file=sys.stderr)
             else:
                 sys.stdout.write(new_text)
             total += len(reps)
@@ -1238,8 +1239,8 @@ def build_parser():
 
     r = sub.add_parser("redact", parents=[common], help="move secrets to the vault, leave pointers")
     r.add_argument("paths", nargs="*",
-                   help="files or folders ('-' filters stdin to stdout; without --apply the output "
-                        "is the input unchanged, secrets included)")
+                   help="files or folders ('-' filters stdin to stdout; without --apply nothing is "
+                        "printed to stdout, only a masked report to stderr)")
     r.add_argument("--apply", action="store_true", help="really store and rewrite (default is a dry run)")
     r.add_argument("--backup", action="store_true", help="keep file.bak (it still holds the plain text)")
     r.set_defaults(func=cmd_redact, staged=False)

@@ -133,4 +133,6 @@ python3 -m pytest -q
 
 Offline, about a second. Needs `pip install pytest` (and `cryptography` for the encrypted-file test). The Keychain tests use a fake `security` command, so they never touch your real Keychain and run on any OS. Detectors (positives and must-not-flag), idempotency, pointer format, dry run changes nothing, the read-back guard, hook install and a real blocked commit, all against an in-memory fake vault. The encrypted-file test runs when `cryptography` is installed.
 
-MIT licensed. **Built by [iStep](https://istep.dev).** Want iStep to set this up for your team? https://istep.dev/book?ref=istep-secret-guard
+MIT licensed.
+
+Made by iStep (https://istep.dev). Free, MIT.
