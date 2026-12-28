@@ -58,13 +58,13 @@ Other ways, all run by the user: copy the value first, then add `--from-clipboar
 ## Use a stored secret
 
 ```
-SG get <account>
+SG get --for-pipe <account> | program
 ```
 
-`<account>` is the name after the slash in the pointer (`openai-key-1`), or the whole pointer. It prints the value only when stdout is not a terminal, so use it inside a command:
+`<account>` is the name after the slash in the pointer (`openai-key-1`), or the whole pointer. `get` refuses unless stdout is a terminal or you pass `--for-pipe`, so a tool call cannot read a value by accident. Pass `--for-pipe` only when the value goes straight into the program that needs it, and never print it, echo it or write it to a file. The same works as an environment variable for one command:
 
 ```
-OPENAI_API_KEY="$(SG get openai-key-1)" some-program
+OPENAI_API_KEY="$(SG get --for-pipe openai-key-1)" some-program
 ```
 
 Exit 3 means no such secret. `SG list` shows the names this tool has stored (never the values).
@@ -100,7 +100,7 @@ This skill never writes your agent's config (CLAUDE.md, AGENTS.md, settings, hoo
 
 - Reads: only the files and folders you pass to `scan`, `redact` and `hook`. `hook --install` also reads the repo's git hooks folder.
 - Writes: `redact --apply` rewrites those files (atomic write, mode kept, `.bak` only with `--backup`). `capture` writes one new secret that the user typed or copied. `delete` moves a secret to quarantine in the same vault and `restore` moves it back. `hook --install` writes one pre-commit hook in the repo you name. It also keeps a state folder (`~/.config/secret-guard`, or `$SECRET_GUARD_HOME`) with `index.json` (account names and salted fingerprints, never values) and, for the encrypted-file vault, the encrypted vault file.
-- Secret stores: macOS Keychain (`security`), Linux libsecret (`secret-tool`) or 1Password (`op`), written and read back through stdin, never argv. `capture --from-clipboard` runs `pbpaste` (or `wl-paste`, `xclip`, `xsel`) and, with `--clear-clipboard`, `pbcopy` (or the Linux equivalent), only when the user runs it. `get` prints a value only when stdout is not a terminal.
+- Secret stores: macOS Keychain (`security`), Linux libsecret (`secret-tool`) or 1Password (`op`), written and read back through stdin, never argv. `capture --from-clipboard` runs `pbpaste` (or `wl-paste`, `xclip`, `xsel`) and, with `--clear-clipboard`, `pbcopy` (or the Linux equivalent), only when the user runs it. `get` prints a value only to a terminal with `--show` (the user), or with `--for-pipe` when stdout is a pipe.
 - Commands run: `python3`, `git diff --cached` / `git show` / `git rev-parse` (for `--staged` and the hook), and the vault tool above. No shell strings.
 - Network: none.
 - Environment: reads only these by name: `SECRET_GUARD_HOME`, `SECRET_GUARD_SERVICE`, `SECRET_GUARD_OP_VAULT`, `SECRET_GUARD_PASSPHRASE`, `XDG_CONFIG_HOME`, `APPDATA`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`. It never lists or copies the environment.

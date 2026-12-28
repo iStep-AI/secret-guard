@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 (2026-12-28)
+- Security: fixes from the skills.sh Snyk audit (round 2).
+- `get` now refuses when stdout is not a terminal unless you pass `--for-pipe`, so an agent tool call or script cannot read a value by accident. On a terminal it still needs `--show`. SKILL.md and README show `get --for-pipe <account> | program`. Breaking for scripts that called `get` in `$(...)`: add `--for-pipe`.
+
 ## 0.1.3 (2026-12-28)
 - Security: fixes from the skills.sh Snyk audit.
 - Secrets no longer pass through the model: new `capture` command that the user runs, taking the value from a hidden prompt, the clipboard (`--from-clipboard`) or a named env var (`--from-env`). It refuses to run without a terminal and has no value option. SKILL.md no longer has the agent put a pasted secret into a heredoc, and says never to ask for a secret in chat and to rotate one that was pasted.

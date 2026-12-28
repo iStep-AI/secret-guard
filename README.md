@@ -50,7 +50,7 @@ Ask your agent: *"Check my memory folder for leaked keys and clean it up."* Or r
 python3 secret_guard.py scan ./memory                 # report, values masked. exit 1 if any
 python3 secret_guard.py redact ./memory               # dry run: shows what would move
 python3 secret_guard.py redact ./memory --apply       # store in the vault, leave pointers
-python3 secret_guard.py get openai-key-1              # print one value (for scripts)
+python3 secret_guard.py get --for-pipe openai-key-1   # print one value into a pipe (for scripts)
 python3 secret_guard.py list                          # names this tool stored
 ```
 
@@ -77,10 +77,10 @@ python3 secret_guard.py restore secret-guard.trash/openai-key-1.20261227T233500
 Use a secret without ever showing it:
 
 ```
-OPENAI_API_KEY="$(python3 secret_guard.py get openai-key-1)" ./run-the-job.sh
+OPENAI_API_KEY="$(python3 secret_guard.py get --for-pipe openai-key-1)" ./run-the-job.sh
 ```
 
-`get` refuses to print to a terminal unless you add `--show`, so a value does not end up in your scrollback or an agent transcript by accident.
+`get` refuses to print to a terminal unless you add `--show`, and refuses when stdout is not a terminal unless you add `--for-pipe`, so a value does not end up in your scrollback or an agent transcript by accident.
 
 Block secrets from reaching git:
 
@@ -132,7 +132,7 @@ Multi-line values and anything non-ASCII are stored base64 encoded (`b64:`), or 
 
 ## Privacy
 
-Everything runs on your machine. No network calls, no telemetry, no analytics. Scan and dry-run output shows the first characters and the length of a value, never the value. Only `get` prints one, and only to a pipe unless you pass `--show`. An agent should never be given a secret: use `capture` yourself, and rotate any secret you ever pasted into a chat.
+Everything runs on your machine. No network calls, no telemetry, no analytics. Scan and dry-run output shows the first characters and the length of a value, never the value. Only `get` prints one, and only to a pipe with `--for-pipe`, or to a terminal with `--show`. An agent should never be given a secret: use `capture` yourself, and rotate any secret you ever pasted into a chat.
 
 ## Limits
 

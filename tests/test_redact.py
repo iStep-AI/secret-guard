@@ -264,12 +264,12 @@ class GetListDelete(Base):
         self.cli("redact", self.file, "--apply")
 
     def test_get_prints_value_when_piped(self):
-        code, out, _ = self.cli("get", "anthropic-key-1")
+        code, out, _ = self.cli("get", "--for-pipe", "anthropic-key-1")
         self.assertEqual(code, 0)
         self.assertEqual(out, fake.anthropic())
 
     def test_get_accepts_a_pointer(self):
-        code, out, _ = self.cli("get", "[secret in Keychain: secret-guard/github-token-1]")
+        code, out, _ = self.cli("get", "--for-pipe", "[secret in Keychain: secret-guard/github-token-1]")
         self.assertEqual(out, fake.github())
 
     def test_get_refuses_a_terminal(self):
@@ -281,6 +281,24 @@ class GetListDelete(Base):
         self.assertEqual(buf.getvalue(), "")
         self.assertIn("refusing", err.getvalue())
 
+    def test_get_refuses_when_not_a_terminal_without_for_pipe(self):
+        # an agent tool call or script has a non-terminal stdout: no value without the explicit flag
+        code, out, err = self.cli("get", "anthropic-key-1")
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertNotIn(fake.anthropic(), err)
+        self.assertIn("--for-pipe", err)
+        # --show is for terminals only and does not unlock a pipe
+        code, out, _ = self.cli("get", "anthropic-key-1", "--show")
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+
+    def test_get_for_pipe_prints_exactly_the_value(self):
+        code, out, err = self.cli("get", "--for-pipe", "anthropic-key-1")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, fake.anthropic())
+        self.assertEqual(err, "")
+
     def test_get_show_overrides(self):
         buf = io.StringIO()
         buf.isatty = lambda: True
@@ -290,7 +308,7 @@ class GetListDelete(Base):
         self.assertEqual(buf.getvalue(), fake.anthropic() + "\n")
 
     def test_get_missing_is_exit_3(self):
-        code, _, err = self.cli("get", "nope-9")
+        code, _, err = self.cli("get", "--for-pipe", "nope-9")
         self.assertEqual(code, 3)
 
     def test_list_names_only(self):

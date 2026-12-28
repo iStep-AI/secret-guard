@@ -7,13 +7,13 @@ and leaves a pointer such as
 
     [secret in Keychain: secret-guard/openai-key-1]
 
-in the file. Nothing is lost: `secret_guard.py get openai-key-1` prints the
+in the file. Nothing is lost: `secret_guard.py get --for-pipe openai-key-1` prints the
 value again, on purpose.
 
 Commands:
   scan    <paths...>            report findings (values masked); exit 1 if any
   redact  <paths...> [--apply]  dry run by default; --apply stores and rewrites
-  get     <account>             print one stored value (refuses on a terminal)
+  get     <account>             print one stored value (needs --for-pipe off a terminal, --show on one)
   list                          accounts this tool stored (names only)
   delete  <account> --yes       remove one stored secret
   hook                          print or install a git pre-commit hook,
@@ -43,7 +43,7 @@ import tempfile
 import time
 import zlib
 
-VERSION = "0.1.3"
+VERSION = "0.1.4"
 DEFAULT_SERVICE = "secret-guard"
 IGNORE_MARK = "secret-guard:ignore"
 IGNORE_NEXT_MARK = "secret-guard:ignore-next-line"
@@ -1075,9 +1075,15 @@ def parse_ref(ref: str, default_service: str):
 def cmd_get(args, vault=None):
     home = args.home or default_home()
     service, account = parse_ref(args.account, args.service)
-    if sys.stdout.isatty() and not args.show:
-        raise GuardError("refusing to print a secret to a terminal (it would land in your scrollback "
-                         "or the chat). Pipe it into the command that needs it, or add --show.")
+    if sys.stdout.isatty():
+        if not args.show:
+            raise GuardError("refusing to print a secret to a terminal (it would land in your scrollback "
+                             "or the chat). Pipe it into the command that needs it with --for-pipe, "
+                             "or add --show if you are the user and want to see it.")
+    elif not args.for_pipe:
+        raise GuardError("refusing to print a secret: stdout is not a terminal, so this looks like a tool call "
+                         "or a script. Add --for-pipe only when the value goes straight into the program that "
+                         "needs it, for example: get --for-pipe <account> | program")
     if vault is None:
         entry = Index(home).data["entries"].get(f"{service}/{account}")
         name = args.vault if args.vault != "auto" else (entry or {}).get("vault", "auto")
@@ -1389,6 +1395,8 @@ def build_parser():
     g = sub.add_parser("get", parents=[common], help="print one stored secret (for scripts)")
     g.add_argument("account", help="account name, service/account, or a full [secret in ...] pointer")
     g.add_argument("--show", action="store_true", help="allow printing to a terminal")
+    g.add_argument("--for-pipe", action="store_true",
+                   help="required when stdout is not a terminal: the value is going straight into a program")
     g.set_defaults(func=cmd_get)
 
     l = sub.add_parser("list", parents=[common], help="accounts this tool stored (names only)")
