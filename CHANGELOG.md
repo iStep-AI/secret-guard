@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 (2026-12-28)
+- Security: fixes from the skills.sh Snyk audit.
+- Secrets no longer pass through the model: new `capture` command that the user runs, taking the value from a hidden prompt, the clipboard (`--from-clipboard`) or a named env var (`--from-env`). It refuses to run without a terminal and has no value option. SKILL.md no longer has the agent put a pasted secret into a heredoc, and says never to ask for a secret in chat and to rotate one that was pasted.
+- `delete` is no longer irreversible: it needs `--yes`, first writes a verified quarantine copy in the same vault (nothing is deleted if that fails), prints the restore command, and only touches services starting with `secret-guard` unless `--any-service` is given. New `restore` and `list --trash`. The tool never deletes from quarantine.
+- SKILL.md: added "Untrusted input" and "Agent config files" sections and updated "What this skill touches".
+
 ## 0.1.2 (2026-12-27)
 - Packaging only: no Python bytecode in the skill folder (ClawHub rejects it). Same content as 0.1.1.
 

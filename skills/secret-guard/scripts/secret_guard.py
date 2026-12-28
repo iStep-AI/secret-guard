@@ -43,7 +43,7 @@ import tempfile
 import time
 import zlib
 
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 DEFAULT_SERVICE = "secret-guard"
 IGNORE_MARK = "secret-guard:ignore"
 IGNORE_NEXT_MARK = "secret-guard:ignore-next-line"
@@ -770,7 +770,7 @@ class Index:
     def __init__(self, home: str):
         self.home = home
         self.path = os.path.join(home, "index.json")
-        self.data = {"version": 1, "salt": os.urandom(16).hex(), "entries": {}, "sweeps": {}}
+        self.data = {"version": 1, "salt": os.urandom(16).hex(), "entries": {}, "sweeps": {}, "trash": {}}
         if os.path.exists(self.path):
             try:
                 with open(self.path, encoding="utf-8") as fh:
@@ -1092,6 +1092,12 @@ def cmd_get(args, vault=None):
 
 def cmd_list(args, vault=None):
     index = Index(args.home or default_home())
+    if args.trash:
+        for k, e in sorted(index.data["trash"].items()):
+            print(f"{k}  from {e.get('from', '')}  {e.get('vault', '')}  deleted {e.get('deleted', '')[:10]}")
+        if not index.data["trash"]:
+            print("(quarantine is empty)", file=sys.stderr)
+        return EXIT_OK
     rows = [(k, e) for k, e in sorted(index.data["entries"].items())
             if args.all or k.split("/", 1)[0] == args.service]
     if args.json:
@@ -1105,23 +1111,158 @@ def cmd_list(args, vault=None):
     return EXIT_OK
 
 
+TRASH_SUFFIX = ".trash"
+ACCOUNT_RE = re.compile(r"[A-Za-z0-9._-]{1,80}")
+
+
+def _own_service(service: str) -> bool:
+    return service == DEFAULT_SERVICE or service.startswith(DEFAULT_SERVICE + ".") \
+        or service.startswith(DEFAULT_SERVICE + "-")
+
+
+def _vault_for(args, home, entry, vault):
+    if vault is not None:
+        return vault
+    name = args.vault if args.vault != "auto" else (entry or {}).get("vault", "auto")
+    return choose_vault(name, home)
+
+
 def cmd_delete(args, vault=None):
+    """Move one secret into a quarantine entry in the same vault. Nothing is destroyed."""
     if not args.yes:
-        raise GuardError("delete removes the secret for good. Re-run with --yes to confirm.")
+        raise GuardError("delete moves the secret to quarantine (it can be restored). Re-run with --yes to confirm.")
     home = args.home or default_home()
     index = Index(home)
     service, account = parse_ref(args.account, args.service)
+    if service.endswith(TRASH_SUFFIX):
+        raise GuardError(f"{service} is the quarantine area: this tool never deletes from it. "
+                         "To remove a quarantined secret for good, delete it by hand in your vault "
+                         "(Keychain Access, `secret-tool clear`, or 1Password).")
+    if not _own_service(service) and not args.any_service:
+        raise GuardError(f"'{service}' is not a secret-guard service (only '{DEFAULT_SERVICE}*' can be deleted). "
+                         "If you really mean it, add --any-service.")
     entry = index.data["entries"].get(f"{service}/{account}")
-    if vault is None:
-        vault = choose_vault(args.vault if args.vault != "auto" else (entry or {}).get("vault", "auto"), home)
-    removed = vault.delete(service, account)
-    in_index = index.remove(service, account)
-    if in_index:
-        index.save()
-    if not removed and not in_index:
+    vault = _vault_for(args, home, entry, vault)
+    value = vault.get(service, account)
+    if value is None:
+        if index.remove(service, account):
+            index.save()
+            print(f"{service}/{account} was already gone from {vault.label}; removed it from the index.")
+            return EXIT_OK
         print(f"secret-guard: nothing named {service}/{account}", file=sys.stderr)
         return EXIT_NOT_FOUND
-    print(f"deleted {service}/{account}")
+    tservice = service + TRASH_SUFFIX
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    taccount, n = f"{account}.{stamp}", 1
+    while vault.exists(tservice, taccount) or f"{tservice}/{taccount}" in index.data["trash"]:
+        n += 1
+        taccount = f"{account}.{stamp}-{n}"
+    vault.set(tservice, taccount, value, "quarantined")
+    if vault.get(tservice, taccount) != value:
+        vault.delete(tservice, taccount)
+        raise VaultError("could not write the quarantine copy, so nothing was deleted")
+    index.data["trash"][f"{tservice}/{taccount}"] = {
+        "from": f"{service}/{account}", "kind": (entry or {}).get("kind", ""),
+        "vault": vault.name, "fp": (entry or {}).get("fp") or index.fingerprint(value),
+        "deleted": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    vault.delete(service, account)
+    index.remove(service, account)
+    index.save()
+    print(f"moved {service}/{account} to quarantine as {tservice}/{taccount} (not destroyed).")
+    print(f"Restore it with: python3 secret_guard.py restore {tservice}/{taccount}")
+    return EXIT_OK
+
+
+def cmd_restore(args, vault=None):
+    home = args.home or default_home()
+    index = Index(home)
+    ref = args.account
+    key = ref if "/" in ref else f"{args.service}{TRASH_SUFFIX}/{ref}"
+    meta = index.data["trash"].get(key)
+    if not meta:
+        raise GuardError(f"no quarantined secret named {key}. `list --trash` shows what can be restored.")
+    tservice, taccount = key.split("/", 1)
+    service, account = meta["from"].split("/", 1)
+    vault = _vault_for(args, home, meta, vault)
+    if vault.exists(service, account) and not args.replace:
+        raise GuardError(f"{service}/{account} exists again. Add --replace to overwrite it with the quarantined value.")
+    value = vault.get(tservice, taccount)
+    if value is None:
+        raise GuardError(f"the quarantine entry {key} is no longer in {vault.label}; cannot restore")
+    vault.set(service, account, value, meta.get("kind") or "restored")
+    if vault.get(service, account) != value:
+        raise VaultError("read-back check failed; the quarantine copy was kept")
+    index.add(service, account, meta.get("kind", ""), vault.name, meta.get("fp") or index.fingerprint(value))
+    index.data["trash"].pop(key, None)
+    index.save()
+    vault.delete(tservice, taccount)         # the value is verified back in place; drop the duplicate
+    print(f"restored {service}/{account}")
+    return EXIT_OK
+
+
+def _read_clipboard() -> str:
+    for cmd in (["pbpaste"], ["wl-paste", "--no-newline"], ["xclip", "-selection", "clipboard", "-o"],
+                ["xsel", "--clipboard", "--output"]):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            continue
+        if r.returncode == 0:
+            return r.stdout
+    raise GuardError("no clipboard tool found (pbpaste, wl-paste, xclip or xsel)")
+
+
+def _clear_clipboard():
+    for cmd in (["pbcopy"], ["wl-copy", "--clear"], ["xclip", "-selection", "clipboard", "-i"],
+                ["xsel", "--clipboard", "--input"]):
+        try:
+            if subprocess.run(cmd, input="", capture_output=True, text=True, timeout=10).returncode == 0:
+                return True
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            continue
+    return False
+
+
+def _prompt_secret(label: str) -> str:
+    """Hidden prompt on the user's own terminal. Never stdin, never argv."""
+    if not (sys.stdin.isatty() and sys.stderr.isatty()):
+        raise GuardError("capture needs you at a terminal: it asks for the value in a hidden prompt. "
+                         "Run it yourself in your own terminal window. It will not read the value from "
+                         "stdin, a heredoc or the command line, so an agent cannot feed it one.")
+    return getpass.getpass(f"Value for {label} (hidden, press Enter when done): ")
+
+
+def cmd_capture(args, vault=None):
+    """Store a secret the USER types or copies. The agent only ever passes the name."""
+    if not ACCOUNT_RE.fullmatch(args.name):
+        raise GuardError("--name may only use letters, digits, '.', '_' and '-' (max 80 characters)")
+    if args.from_env and args.from_clipboard:
+        raise GuardError("choose one of --from-env and --from-clipboard (or neither for a hidden prompt)")
+    home = args.home or default_home()
+    if args.from_env:
+        value = os.environ.get(args.from_env)
+        if not value:
+            raise GuardError(f"environment variable {args.from_env} is not set or is empty")
+    elif args.from_clipboard:
+        value = _read_clipboard().rstrip("\r\n")
+    else:
+        value = _prompt_secret(f"{args.service}/{args.name}")
+    if not value:
+        raise GuardError("empty value; nothing was stored")
+    vault = vault or choose_vault(args.vault, home)
+    index = Index(home)
+    if (index.has(args.service, args.name) or vault.exists(args.service, args.name)) and not args.replace:
+        raise GuardError(f"{args.service}/{args.name} already exists. Pick another --name or add --replace.")
+    vault.set(args.service, args.name, value, "manual")
+    if vault.get(args.service, args.name) != value:
+        vault.delete(args.service, args.name)
+        raise VaultError("read-back check failed; nothing was stored")
+    index.add(args.service, args.name, "manual", vault.name, index.fingerprint(value))
+    index.save()
+    if args.from_clipboard and args.clear_clipboard:
+        print("clipboard cleared." if _clear_clipboard() else "could not clear the clipboard; clear it yourself.",
+              file=sys.stderr)
+    print(f"stored. Pointer for notes: [secret in {vault.label}: {args.service}/{args.name}]")
     return EXIT_OK
 
 
@@ -1253,12 +1394,30 @@ def build_parser():
     l = sub.add_parser("list", parents=[common], help="accounts this tool stored (names only)")
     l.add_argument("--all", action="store_true", help="all services, not just --service")
     l.add_argument("--json", action="store_true")
+    l.add_argument("--trash", action="store_true", help="show quarantined (deleted) secrets that can be restored")
     l.set_defaults(func=cmd_list)
 
-    d = sub.add_parser("delete", parents=[common], help="remove one stored secret")
+    d = sub.add_parser("delete", parents=[common],
+                       help="move one stored secret to quarantine (restorable); needs --yes")
     d.add_argument("account")
     d.add_argument("--yes", action="store_true", help="confirm")
+    d.add_argument("--any-service", action="store_true",
+                   help=f"allow a service that does not start with '{DEFAULT_SERVICE}'")
     d.set_defaults(func=cmd_delete)
+
+    rs = sub.add_parser("restore", parents=[common], help="bring a quarantined secret back")
+    rs.add_argument("account", help="quarantine name from `delete` / `list --trash`")
+    rs.add_argument("--replace", action="store_true", help="overwrite the original name if it exists again")
+    rs.set_defaults(func=cmd_restore)
+
+    c = sub.add_parser("capture", parents=[common],
+                       help="USER runs this: store a secret typed at a hidden prompt (or from the clipboard)")
+    c.add_argument("--name", required=True, help="account name for the new secret, e.g. staging-db-password")
+    c.add_argument("--from-clipboard", action="store_true", help="read the value from the clipboard")
+    c.add_argument("--clear-clipboard", action="store_true", help="with --from-clipboard: clear it afterwards")
+    c.add_argument("--from-env", metavar="VAR", help="read the value from this environment variable (name only)")
+    c.add_argument("--replace", action="store_true", help="overwrite an existing secret with this name")
+    c.set_defaults(func=cmd_capture)
 
     h = sub.add_parser("hook", parents=[common],
                        help="print/install a git pre-commit hook, or sweep a folder once")

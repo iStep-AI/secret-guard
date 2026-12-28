@@ -54,6 +54,26 @@ python3 secret_guard.py get openai-key-1              # print one value (for scr
 python3 secret_guard.py list                          # names this tool stored
 ```
 
+Store a secret you have in hand (you run this yourself; the value goes to a hidden prompt, never to an agent):
+
+```
+python3 secret_guard.py capture --name staging-db-password            # hidden prompt
+python3 secret_guard.py capture --name gh-token --from-clipboard --clear-clipboard
+python3 secret_guard.py capture --name gh-token --from-env GH_TOKEN   # names the variable, not the value
+```
+
+`capture` refuses to run without a terminal and has no option that takes the value on the command line, so an agent cannot feed it one.
+
+Remove a secret you stored (restorable, nothing is destroyed):
+
+```
+python3 secret_guard.py delete openai-key-1 --yes     # moves it to quarantine, prints the restore command
+python3 secret_guard.py list --trash                  # what can be restored
+python3 secret_guard.py restore secret-guard.trash/openai-key-1.20261227T233500
+```
+
+`delete` only touches services that start with `secret-guard` unless you add `--any-service`, and it never deletes from quarantine.
+
 Use a secret without ever showing it:
 
 ```
@@ -112,7 +132,7 @@ Multi-line values and anything non-ASCII are stored base64 encoded (`b64:`), or 
 
 ## Privacy
 
-Everything runs on your machine. No network calls, no telemetry, no analytics. Scan and dry-run output shows the first characters and the length of a value, never the value. Only `get` prints one, and only to a pipe unless you pass `--show`.
+Everything runs on your machine. No network calls, no telemetry, no analytics. Scan and dry-run output shows the first characters and the length of a value, never the value. Only `get` prints one, and only to a pipe unless you pass `--show`. An agent should never be given a secret: use `capture` yourself, and rotate any secret you ever pasted into a chat.
 
 ## Limits
 

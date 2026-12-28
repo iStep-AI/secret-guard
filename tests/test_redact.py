@@ -301,14 +301,135 @@ class GetListDelete(Base):
             self.assertNotIn(v, out)
         self.assertEqual(len(out.strip().splitlines()), 4)   # anthropic, github, url pw, password
 
-    def test_delete_needs_yes_then_empties_list(self):
+    def test_delete_needs_yes_and_changes_nothing_without_it(self):
+        before = dict(self.vault.store)
         code, _, err = self.cli("delete", "anthropic-key-1")
         self.assertEqual(code, 2)
-        for line in self.cli("list")[1].splitlines():
-            name = line.split()[0]
-            self.assertEqual(self.cli("delete", name, "--yes")[0], 0)
-        self.assertEqual(self.cli("list")[1], "")
+        self.assertIn("--yes", err)
+        self.assertEqual(self.vault.store, before)
+        self.assertIn("secret-guard/anthropic-key-1", self.cli("list")[1])
+
+    def test_delete_quarantines_first_and_restore_brings_it_back(self):
+        code, out, _ = self.cli("delete", "anthropic-key-1", "--yes")
+        self.assertEqual(code, 0)
+        self.assertNotIn(fake.anthropic(), out)
+        self.assertIn("restore", out)
+        self.assertNotIn("secret-guard/anthropic-key-1", self.cli("list")[1])
+        self.assertIsNone(self.vault.get("secret-guard", "anthropic-key-1"))
+        trash = [k for k in self.vault.store if k[0] == "secret-guard.trash"]
+        self.assertEqual(len(trash), 1)                     # the value is still in the vault
+        self.assertEqual(self.vault.store[trash[0]], fake.anthropic())
+        _, listing, _ = self.cli("list", "--trash")
+        name = listing.split()[0]
+        self.assertEqual(name, "secret-guard.trash/" + trash[0][1])
+        self.assertNotIn(fake.anthropic(), listing)
+        code, out, _ = self.cli("restore", name)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.vault.get("secret-guard", "anthropic-key-1"), fake.anthropic())
+        self.assertIn("secret-guard/anthropic-key-1", self.cli("list")[1])
+        self.assertEqual(self.cli("list", "--trash")[1], "")
+
+    def test_delete_aborts_when_the_quarantine_copy_cannot_be_written(self):
+        class Lying(FakeVault):
+            def set(self, service, account, value, kind):
+                if service.endswith(".trash"):
+                    return
+                super().set(service, account, value, kind)
+        v = Lying()
+        v.store = dict(self.vault.store)
+        code, _, err = self.cli("delete", "anthropic-key-1", "--yes", vault=v)
+        self.assertEqual(code, 2)
+        self.assertEqual(v.get("secret-guard", "anthropic-key-1"), fake.anthropic())
+        self.assertIn("secret-guard/anthropic-key-1", self.cli("list")[1])
+
+    def test_delete_refuses_foreign_service_without_any_service(self):
+        self.vault.set("prod-aws", "root-key", "FAKEq7Zk2Rw9XmT4vB8", "x")
+        code, _, err = self.cli("delete", "prod-aws/root-key", "--yes")
+        self.assertEqual(code, 2)
+        self.assertIn("--any-service", err)
+        self.assertEqual(self.vault.get("prod-aws", "root-key"), "FAKEq7Zk2Rw9XmT4vB8")
+        code, _, _ = self.cli("delete", "prod-aws/root-key", "--yes", "--any-service")
+        self.assertEqual(code, 0)
+        self.assertIsNone(self.vault.get("prod-aws", "root-key"))
+        self.assertEqual(self.vault.store[[k for k in self.vault.store if k[0] == "prod-aws.trash"][0]],
+                         "FAKEq7Zk2Rw9XmT4vB8")
+
+    def test_delete_never_touches_the_quarantine_area(self):
+        self.cli("delete", "anthropic-key-1", "--yes")
+        ref = self.cli("list", "--trash")[1].split()[0]
+        before = dict(self.vault.store)
+        code, _, err = self.cli("delete", ref, "--yes", "--any-service")
+        self.assertEqual(code, 2)
+        self.assertEqual(self.vault.store, before)
+
+    def test_restore_will_not_overwrite_without_replace(self):
+        self.cli("delete", "anthropic-key-1", "--yes")
+        ref = self.cli("list", "--trash")[1].split()[0]
+        self.vault.set("secret-guard", "anthropic-key-1", "other-value-123456", "x")
+        self.assertEqual(self.cli("restore", ref)[0], 2)
+        self.assertEqual(self.vault.get("secret-guard", "anthropic-key-1"), "other-value-123456")
+        self.assertEqual(self.cli("restore", ref, "--replace")[0], 0)
+        self.assertEqual(self.vault.get("secret-guard", "anthropic-key-1"), fake.anthropic())
+
+
+class Capture(Base):
+    """The user types or copies the value; the agent only ever passes a name."""
+
+    def test_hidden_prompt_stores_value_and_prints_only_the_pointer(self):
+        with mock.patch.object(sg, "_prompt_secret", return_value=fake.password()):
+            code, out, err = self.cli("capture", "--name", "staging-db")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.vault.get("secret-guard", "staging-db"), fake.password())
+        self.assertIn("[secret in Keychain: secret-guard/staging-db]", out)
+        self.assertNotIn(fake.password(), out + err)
+        self.assertIn("secret-guard/staging-db", self.cli("list")[1])
+
+    def test_refuses_without_a_terminal_so_a_heredoc_or_pipe_cannot_feed_it(self):
+        code, out, err = self.cli("capture", "--name", "staging-db", stdin=fake.password() + "\n")
+        self.assertEqual(code, 2)
+        self.assertIn("terminal", err)
         self.assertEqual(self.vault.store, {})
+        self.assertNotIn(fake.password(), out + err)
+
+    def test_no_option_takes_the_value_on_the_command_line(self):
+        for opt in ("--value", "--secret", "--password"):
+            with self.assertRaises(SystemExit):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    sg.build_parser().parse_args(["capture", "--name", "x", opt, "abc"])
+
+    def test_from_env_passes_only_the_variable_name(self):
+        with mock.patch.dict(os.environ, {"SG_TEST_TOKEN": fake.github()}):
+            code, out, err = self.cli("capture", "--name", "gh", "--from-env", "SG_TEST_TOKEN")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.vault.get("secret-guard", "gh"), fake.github())
+        self.assertNotIn(fake.github(), out + err)
+        code, _, err = self.cli("capture", "--name", "gh2", "--from-env", "SG_TEST_UNSET_VAR")
+        self.assertEqual(code, 2)
+
+    def test_from_clipboard(self):
+        with mock.patch.object(sg, "_read_clipboard", return_value=fake.anthropic() + "\n"), \
+                mock.patch.object(sg, "_clear_clipboard", return_value=True) as clear:
+            code, out, err = self.cli("capture", "--name", "k", "--from-clipboard", "--clear-clipboard")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.vault.get("secret-guard", "k"), fake.anthropic())
+        clear.assert_called_once()
+        self.assertNotIn(fake.anthropic(), out + err)
+
+    def test_existing_name_needs_replace_and_bad_names_are_refused(self):
+        with mock.patch.object(sg, "_prompt_secret", return_value="first-value-123456"):
+            self.assertEqual(self.cli("capture", "--name", "n")[0], 0)
+        with mock.patch.object(sg, "_prompt_secret", return_value="second-value-123456"):
+            self.assertEqual(self.cli("capture", "--name", "n")[0], 2)
+            self.assertEqual(self.vault.get("secret-guard", "n"), "first-value-123456")
+            self.assertEqual(self.cli("capture", "--name", "n", "--replace")[0], 0)
+            self.assertEqual(self.vault.get("secret-guard", "n"), "second-value-123456")
+            self.assertEqual(self.cli("capture", "--name", "a/b")[0], 2)
+
+    def test_lying_vault_stores_nothing_and_says_so(self):
+        with mock.patch.object(sg, "_prompt_secret", return_value="first-value-123456"):
+            code, _, err = self.cli("capture", "--name", "n", vault=LyingVault())
+        self.assertEqual(code, 2)
+        self.assertNotIn("secret-guard/n", self.cli("list")[1])
 
 
 class Hooks(Base):
@@ -463,6 +584,8 @@ class NoPromoTests(unittest.TestCase):
             with open(os.path.join(root, rel), encoding="utf-8") as fh:
                 text = fh.read()
             self.assertNotIn("istep.dev/book", text, rel)
+            self.assertNotIn("?ref=", text, rel)
+            self.assertNotIn("&ref=", text, rel)
             self.assertNotIn("Want iStep", text, rel)
 
 
