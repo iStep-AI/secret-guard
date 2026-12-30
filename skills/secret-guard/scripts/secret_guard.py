@@ -43,7 +43,7 @@ import tempfile
 import time
 import zlib
 
-VERSION = "0.1.5"
+VERSION = "0.1.6"
 DEFAULT_SERVICE = "secret-guard"
 IGNORE_MARK = "secret-guard:ignore"
 IGNORE_NEXT_MARK = "secret-guard:ignore-next-line"
@@ -1316,6 +1316,12 @@ def cmd_hook(args, vault=None):
     if not args.install:
         sys.stdout.write(body)
         return EXIT_OK
+    # --install (and --force, which only works together with it) writes into the user's repo:
+    # only the user, at their own terminal, may do that. An agent tool call has no terminal.
+    if not (sys.stdin.isatty() and sys.stderr.isatty()):
+        raise GuardError("hook --install changes your repo: run it yourself in your own terminal window. "
+                         "It refuses to run from an agent, a script or a pipe, so nothing was written. "
+                         "(Printing the hook with `hook` and `hook --watch-once` need no terminal.)")
     p = subprocess.run(["git", "-C", args.repo, "rev-parse", "--git-path", "hooks"],
                        capture_output=True, text=True)
     if p.returncode != 0:

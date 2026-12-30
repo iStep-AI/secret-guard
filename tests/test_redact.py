@@ -40,12 +40,20 @@ class Base(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def cli(self, *argv, vault="default", stdin=None):
+    def cli(self, *argv, vault="default", stdin=None, tty=False):
         out, err = io.StringIO(), io.StringIO()
         v = self.vault if vault == "default" else vault
         argv = list(argv) + ["--home", self.home]
+        if tty:
+            # simulate the user at their own terminal: stdin and stderr report isatty() True
+            err.isatty = lambda: True
+            stdin = io.StringIO(stdin or "")
+            stdin.isatty = lambda: True
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            if stdin is not None:
+            if tty:
+                with mock.patch("sys.stdin", stdin):
+                    code = sg.main(argv, vault=v)
+            elif stdin is not None:
                 with mock.patch("sys.stdin", io.StringIO(stdin)):
                     code = sg.main(argv, vault=v)
             else:
@@ -451,8 +459,32 @@ class Capture(Base):
 
 
 class Hooks(Base):
+    def cli(self, *argv, **kw):
+        # hook --install needs a terminal; these tests act as the user at one
+        kw.setdefault("tty", "--install" in argv)
+        return super().cli(*argv, **kw)
+
     def git(self, *args):
         return subprocess.run(["git", "-C", self.tmp] + list(args), capture_output=True, text=True)
+
+    def test_install_without_a_terminal_is_refused_and_writes_nothing(self):
+        self.git("init", "-q")
+        hook = os.path.join(self.tmp, ".git", "hooks", "pre-commit")
+        for extra in ([], ["--force"]):
+            code, out, err = self.cli("hook", "--install", "--repo", self.tmp, *extra, tty=False)
+            self.assertNotEqual(code, 0)
+            self.assertIn("run it yourself in your own terminal window", err)
+            self.assertFalse(os.path.exists(hook))
+            self.assertFalse(os.path.exists(hook + ".old"))
+        # a foreign hook is left untouched even with --force
+        with open(hook, "w") as fh:
+            fh.write("#!/bin/sh\necho mine\n")
+        code, _, _ = self.cli("hook", "--install", "--repo", self.tmp, "--force", tty=False)
+        self.assertNotEqual(code, 0)
+        self.assertEqual(self.slurp(hook), "#!/bin/sh\necho mine\n")
+        self.assertFalse(os.path.exists(hook + ".old"))
+        # printing the hook and --watch-once need no terminal
+        self.assertEqual(self.cli("hook")[0], 0)
 
     def test_print_and_install(self):
         code, out, _ = self.cli("hook")

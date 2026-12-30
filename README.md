@@ -85,7 +85,7 @@ OPENAI_API_KEY="$(python3 secret_guard.py get --for-pipe openai-key-1)" ./run-th
 Block secrets from reaching git:
 
 ```
-python3 secret_guard.py hook --install --repo .       # pre-commit hook
+python3 secret_guard.py hook --install --repo .       # pre-commit hook (needs a terminal: run it yourself)
 python3 secret_guard.py scan --staged                  # what the hook runs
 python3 secret_guard.py hook --watch-once ./memory --apply   # one sweep from cron/launchd, no daemon
 ```

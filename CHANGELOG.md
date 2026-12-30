@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6 (2026-12-29)
+- Security: fixes from the skills.sh Snyk audit.
+- `hook --install` (and `--force`, which only works with it) now refuses unless stdin and stderr are a terminal, with the same message style as `capture`: it changes the user's repo, so an agent tool call, script or pipe cannot run it and nothing is written. Printing the hook (`hook`) and `hook --watch-once` are unchanged and need no terminal.
+- SKILL.md: a new "What you run, and what only the user runs" section. The agent runs only `scan`, `redact` (dry run; `--apply` only when the user asks), `get --for-pipe`, `list` and `hook --watch-once`, and never `capture`, `get --show`, `hook --install`, `delete` or `restore`: it tells the user the exact command. After editing a notes file the agent now dry-runs `redact` and asks before `--apply` instead of applying on its own.
+- Tests: 1 new (install without a terminal is refused and writes no hook, with or without `--force`). The existing hook-install tests now simulate a terminal; no assertion changed.
+
 ## 0.1.5 (2026-12-29)
 - Security: fixes from the skills.sh Snyk audit.
 - SKILL.md: the agent never runs `get --show` and never runs `get` in a way that puts the value in the conversation. If the user wants to see a value, the skill tells them to run the command themselves in their own Terminal. `--show` stays a user-run terminal option in the README and SECURITY.md. New eval `user-wants-to-see-value`.
