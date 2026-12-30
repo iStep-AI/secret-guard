@@ -80,7 +80,7 @@ Use a secret without ever showing it:
 OPENAI_API_KEY="$(python3 secret_guard.py get --for-pipe openai-key-1)" ./run-the-job.sh
 ```
 
-`get` refuses to print to a terminal unless you add `--show`, and refuses when stdout is not a terminal unless you add `--for-pipe`, so a value does not end up in your scrollback or an agent transcript by accident.
+`get` refuses to print to a terminal unless you add `--show` (run it yourself in your own Terminal; an agent should never run it), and refuses when stdout is not a terminal unless you add `--for-pipe`, so a value does not end up in your scrollback or an agent transcript by accident.
 
 Block secrets from reaching git:
 

@@ -43,7 +43,7 @@ import tempfile
 import time
 import zlib
 
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 DEFAULT_SERVICE = "secret-guard"
 IGNORE_MARK = "secret-guard:ignore"
 IGNORE_NEXT_MARK = "secret-guard:ignore-next-line"
@@ -1133,6 +1133,27 @@ def _vault_for(args, home, entry, vault):
     return choose_vault(name, home)
 
 
+def _quarantine(vault, index, service, account, value, entry, fail_msg):
+    """Write a verified quarantine copy of `value` in the same vault and record it in the index.
+    Raises VaultError (after cleaning up the bad copy) if the copy cannot be read back, so callers
+    stop before they delete or overwrite anything. Returns (quarantine_service, quarantine_account)."""
+    tservice = service + TRASH_SUFFIX
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    taccount, n = f"{account}.{stamp}", 1
+    while vault.exists(tservice, taccount) or f"{tservice}/{taccount}" in index.data["trash"]:
+        n += 1
+        taccount = f"{account}.{stamp}-{n}"
+    vault.set(tservice, taccount, value, "quarantined")
+    if vault.get(tservice, taccount) != value:
+        vault.delete(tservice, taccount)
+        raise VaultError(fail_msg)
+    index.data["trash"][f"{tservice}/{taccount}"] = {
+        "from": f"{service}/{account}", "kind": (entry or {}).get("kind", ""),
+        "vault": vault.name, "fp": (entry or {}).get("fp") or index.fingerprint(value),
+        "deleted": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    return tservice, taccount
+
+
 def cmd_delete(args, vault=None):
     """Move one secret into a quarantine entry in the same vault. Nothing is destroyed."""
     if not args.yes:
@@ -1157,20 +1178,7 @@ def cmd_delete(args, vault=None):
             return EXIT_OK
         print(f"secret-guard: nothing named {service}/{account}", file=sys.stderr)
         return EXIT_NOT_FOUND
-    tservice = service + TRASH_SUFFIX
-    stamp = time.strftime("%Y%m%dT%H%M%S")
-    taccount, n = f"{account}.{stamp}", 1
-    while vault.exists(tservice, taccount) or f"{tservice}/{taccount}" in index.data["trash"]:
-        n += 1
-        taccount = f"{account}.{stamp}-{n}"
-    vault.set(tservice, taccount, value, "quarantined")
-    if vault.get(tservice, taccount) != value:
-        vault.delete(tservice, taccount)
-        raise VaultError("could not write the quarantine copy, so nothing was deleted")
-    index.data["trash"][f"{tservice}/{taccount}"] = {
-        "from": f"{service}/{account}", "kind": (entry or {}).get("kind", ""),
-        "vault": vault.name, "fp": (entry or {}).get("fp") or index.fingerprint(value),
-        "deleted": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    tservice, taccount = _quarantine(vault, index, service, account, value, entry, "could not write the quarantine copy, so nothing was deleted")
     vault.delete(service, account)
     index.remove(service, account)
     index.save()
@@ -1259,15 +1267,31 @@ def cmd_capture(args, vault=None):
     index = Index(home)
     if (index.has(args.service, args.name) or vault.exists(args.service, args.name)) and not args.replace:
         raise GuardError(f"{args.service}/{args.name} already exists. Pick another --name or add --replace.")
+    quarantined = None
+    old = vault.get(args.service, args.name) if args.replace else None
+    if old is not None:
+        # --replace never overwrites silently: the old value first goes to a verified quarantine copy.
+        # If that copy cannot be written and read back, nothing is changed.
+        entry = index.data["entries"].get(f"{args.service}/{args.name}")
+        quarantined = _quarantine(vault, index, args.service, args.name, old, entry,
+                                  "could not write the quarantine copy of the old value, so nothing was replaced")
+        index.save()
     vault.set(args.service, args.name, value, "manual")
     if vault.get(args.service, args.name) != value:
-        vault.delete(args.service, args.name)
-        raise VaultError("read-back check failed; nothing was stored")
+        if old is not None:
+            vault.set(args.service, args.name, old, (entry or {}).get("kind") or "manual")
+        else:
+            vault.delete(args.service, args.name)
+        raise VaultError("read-back check failed; nothing was stored"
+                         + (" (the old value was put back and is also in quarantine)" if old is not None else ""))
     index.add(args.service, args.name, "manual", vault.name, index.fingerprint(value))
     index.save()
     if args.from_clipboard and args.clear_clipboard:
         print("clipboard cleared." if _clear_clipboard() else "could not clear the clipboard; clear it yourself.",
               file=sys.stderr)
+    if quarantined:
+        print(f"the old value was moved to quarantine as {quarantined[0]}/{quarantined[1]} (not destroyed).")
+        print(f"Restore it with: python3 secret_guard.py restore {quarantined[0]}/{quarantined[1]} --replace")
     print(f"stored. Pointer for notes: [secret in {vault.label}: {args.service}/{args.name}]")
     return EXIT_OK
 

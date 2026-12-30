@@ -607,5 +607,63 @@ class NoPromoTests(unittest.TestCase):
             self.assertNotIn("Want iStep", text, rel)
 
 
+
+class CaptureReplaceQuarantine(Base):
+    """capture --replace never overwrites silently: the old value is quarantined first (0.1.5)."""
+
+    def _capture(self, value, *extra, vault="default"):
+        with mock.patch.object(sg, "_prompt_secret", return_value=value):
+            return self.cli("capture", "--name", "n", *extra, vault=vault)
+
+    def test_replace_quarantines_the_old_value_and_prints_the_restore_command(self):
+        self.assertEqual(self._capture("first-value-123456")[0], 0)
+        code, out, err = self._capture("second-value-123456", "--replace")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.vault.get("secret-guard", "n"), "second-value-123456")
+        trash = [k for k in self.vault.store if k[0] == "secret-guard.trash"]
+        self.assertEqual(len(trash), 1)
+        self.assertEqual(self.vault.store[trash[0]], "first-value-123456")
+        self.assertIn("Restore it with:", out)
+        self.assertIn(f"restore secret-guard.trash/{trash[0][1]} --replace", out)
+        self.assertNotIn("first-value-123456", out + err)
+        self.assertNotIn("second-value-123456", out + err)
+        self.assertIn(trash[0][1], self.cli("list", "--trash")[1])
+
+    def test_the_printed_restore_command_brings_the_old_value_back(self):
+        self._capture("first-value-123456")
+        self._capture("second-value-123456", "--replace")
+        ref = "secret-guard.trash/" + [k for k in self.vault.store if k[0] == "secret-guard.trash"][0][1]
+        self.assertEqual(self.cli("restore", ref, "--replace")[0], 0)
+        self.assertEqual(self.vault.get("secret-guard", "n"), "first-value-123456")
+
+    def test_replace_aborts_and_keeps_the_old_value_when_quarantine_cannot_be_written(self):
+        class Lying(FakeVault):
+            def set(self, service, account, value, kind):
+                if service.endswith(".trash"):
+                    self.writes += 1
+                    return
+                super().set(service, account, value, kind)
+        v = Lying()
+        self.assertEqual(self._capture("first-value-123456", vault=v)[0], 0)
+        code, out, err = self._capture("second-value-123456", "--replace", vault=v)
+        self.assertEqual(code, 2)
+        self.assertIn("quarantine", err)
+        self.assertEqual(v.get("secret-guard", "n"), "first-value-123456")
+        self.assertEqual([k for k in v.store if k[0].endswith(".trash")], [])
+        self.assertNotIn("second-value-123456", out + err)
+
+    def test_replace_on_a_new_name_makes_no_quarantine_entry(self):
+        code, out, _ = self._capture("first-value-123456", "--replace")
+        self.assertEqual(code, 0)
+        self.assertEqual([k for k in self.vault.store if k[0].endswith(".trash")], [])
+        self.assertNotIn("quarantine", out)
+
+    def test_without_replace_the_old_value_is_untouched_and_nothing_is_quarantined(self):
+        self._capture("first-value-123456")
+        self.assertEqual(self._capture("second-value-123456")[0], 2)
+        self.assertEqual(self.vault.get("secret-guard", "n"), "first-value-123456")
+        self.assertEqual([k for k in self.vault.store if k[0].endswith(".trash")], [])
+
+
 if __name__ == "__main__":
     unittest.main()

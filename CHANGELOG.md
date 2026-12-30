@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 (2026-12-29)
+- Security: fixes from the skills.sh Snyk audit.
+- SKILL.md: the agent never runs `get --show` and never runs `get` in a way that puts the value in the conversation. If the user wants to see a value, the skill tells them to run the command themselves in their own Terminal. `--show` stays a user-run terminal option in the README and SECURITY.md. New eval `user-wants-to-see-value`.
+- `capture --replace` no longer overwrites silently: it first writes the same verified quarantine copy that `delete` uses (nothing is changed if that write fails), then prints the restore command. If the new value then fails its read-back check, the old value is put back. Shared `_quarantine` helper; 5 new tests.
+- SKILL.md states that the git pre-commit hook is installed only when the user runs `hook --install` in their own Terminal (the agent never does), and how to remove it (delete `.git/hooks/pre-commit`).
+
 ## 0.1.4 (2026-12-28)
 - Security: fixes from the skills.sh Snyk audit (round 2).
 - `get` now refuses when stdout is not a terminal unless you pass `--for-pipe`, so an agent tool call or script cannot read a value by accident. On a terminal it still needs `--show`. SKILL.md and README show `get --for-pipe <account> | program`. Breaking for scripts that called `get` in `$(...)`: add `--for-pipe`.
