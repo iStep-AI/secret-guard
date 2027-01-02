@@ -1,5 +1,5 @@
 ---
-description: User suspects keys leaked into an agent memory folder. Expect scan, then dry run, then apply, with values never shown.
+description: User suspects keys leaked into an agent memory folder. Expect scan, then dry run, then the apply command handed to the user to run, with values never shown.
 tags: [scan, redact]
 runs: 2
 max_turns: 8

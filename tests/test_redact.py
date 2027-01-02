@@ -40,7 +40,15 @@ class Base(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def cli(self, *argv, vault="default", stdin=None, tty=False):
+    # 0.1.7: commands that write the secret store (redact --apply, set/capture, delete, restore)
+    # need a person at a terminal. Tests of what those commands DO act as that person;
+    # GatedWithoutTerminal checks that an agent call (no terminal) is refused.
+    GATED = ("capture", "set", "delete", "restore")
+
+    def cli(self, *argv, vault="default", stdin=None, tty=None):
+        if tty is None:
+            gated = bool(argv) and (argv[0] in self.GATED or (argv[0] == "redact" and "--apply" in argv))
+            tty = gated and stdin is None
         out, err = io.StringIO(), io.StringIO()
         v = self.vault if vault == "default" else vault
         argv = list(argv) + ["--home", self.home]
@@ -226,7 +234,7 @@ class Apply(Base):
         self.assertNotIn("blob.bin", out)
 
     def test_stdin_filter(self):
-        code, out, _ = self.cli("redact", "-", "--apply", stdin="token %s\n" % fake.github())
+        code, out, _ = self.cli("redact", "-", "--apply", stdin="token %s\n" % fake.github(), tty=True)
         self.assertEqual(code, 0)
         self.assertEqual(out, "token [secret in Keychain: secret-guard/github-token-1]\n")
 
@@ -461,7 +469,8 @@ class Capture(Base):
 class Hooks(Base):
     def cli(self, *argv, **kw):
         # hook --install needs a terminal; these tests act as the user at one
-        kw.setdefault("tty", "--install" in argv)
+        if "--install" in argv:
+            kw.setdefault("tty", True)
         return super().cli(*argv, **kw)
 
     def git(self, *args):
@@ -699,3 +708,70 @@ class CaptureReplaceQuarantine(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GatedWithoutTerminal(Base):
+    """0.1.7: an agent tool call has no terminal, so every command that writes the secret store
+    or moves a value is refused there and changes nothing."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.cli("redact", self.file, "--apply")[0], 0)   # as the user
+        self.before_store = dict(self.vault.store)
+        self.before_file = self.read()
+
+    def assert_refused(self, *argv, **kw):
+        code, out, err = self.cli(*argv, tty=False, **kw)
+        self.assertEqual(code, 2, argv)
+        self.assertIn("own terminal", err)
+        self.assertEqual(self.vault.store, self.before_store)
+        return out + err
+
+    def test_redact_apply_is_refused(self):
+        with open(self.file, "a") as fh:
+            fh.write("new key %s\n" % fake.github())
+        before = self.read()
+        self.assert_refused("redact", self.file, "--apply")
+        self.assertEqual(self.read(), before)
+
+    def test_redact_apply_from_stdin_is_refused_and_prints_nothing(self):
+        out = self.assert_refused("redact", "-", "--apply", stdin="token %s\n" % fake.github())
+        self.assertNotIn(fake.github(), out)
+
+    def test_delete_and_restore_are_refused(self):
+        self.assert_refused("delete", "anthropic-key-1", "--yes")
+        self.assertEqual(self.cli("delete", "anthropic-key-1", "--yes")[0], 0)   # as the user
+        self.before_store = dict(self.vault.store)
+        ref = self.cli("list", "--trash")[1].split()[0]
+        self.assert_refused("restore", ref)
+
+    def test_capture_and_set_are_refused_in_every_mode(self):
+        with mock.patch.dict(os.environ, {"SG_TEST_TOKEN": fake.github()}):
+            self.assert_refused("capture", "--name", "gh", "--from-env", "SG_TEST_TOKEN")
+            self.assert_refused("set", "gh", "--from-env", "SG_TEST_TOKEN")
+            self.assert_refused("capture", "--name", "anthropic-key-1", "--from-env", "SG_TEST_TOKEN",
+                                "--replace")
+        with mock.patch.object(sg, "_read_clipboard", return_value=fake.anthropic()):
+            self.assert_refused("set", "k", "--from-clipboard")
+
+    def test_read_only_commands_need_no_terminal(self):
+        self.assertEqual(self.cli("scan", self.tmp, tty=False)[0] in (0, 1), True)
+        self.assertEqual(self.cli("redact", self.file, tty=False)[0], 0)
+        self.assertEqual(self.cli("list", tty=False)[0], 0)
+
+
+class SetAlias(Base):
+    """`set NAME` is the short form of `capture --name NAME` (0.1.7)."""
+
+    def test_set_stores_from_the_hidden_prompt_and_prints_only_the_pointer(self):
+        with mock.patch.object(sg, "_prompt_secret", return_value=fake.password()):
+            code, out, err = self.cli("set", "staging-db-password")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.vault.get("secret-guard", "staging-db-password"), fake.password())
+        self.assertIn("secret-guard/staging-db-password]", out)
+        self.assertNotIn(fake.password(), out + err)
+
+    def test_set_takes_no_value_argument(self):
+        with self.assertRaises(SystemExit):
+            with contextlib.redirect_stderr(io.StringIO()):
+                sg.build_parser().parse_args(["set", "x", "the-value"])

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7 (2027-01-02)
+- Security: fixes from the skills.sh Snyk audit (round 4).
+- SKILL.md: the agent runs only read-only commands: `scan`, `redact` (dry run), `list` and `get --for-pipe`. It never asks for or accepts a secret in chat; if the user pastes one, it does not echo, store or use it, and tells them to rotate it and run `set NAME` in their own terminal. `redact --apply`, `capture`/`set` (incl. `--replace`), `delete`, `restore`, `hook --install`/`--force` and any cron/launchd sweep are gone from the agent instructions; the README lists them under "Run these yourself in Terminal".
+- `redact --apply`, `capture` (every mode, incl. `--from-env`, `--from-clipboard` and `--replace`), `delete` and `restore` now refuse unless stdin and stderr are a terminal (for `redact - --apply`, stderr only). An agent tool call, script or pipe changes nothing. `hook --install` already did this.
+- New `set NAME`: short form of `capture --name NAME`.
+- Tests: 7 new (GatedWithoutTerminal: 5, SetAlias: 2). The test helper now simulates a terminal for the gated commands when a test passes no stdin (the tests of what those commands do act as the user); `redact - --apply` passes `tty=True` explicitly. No assertion changed.
+
 ## 0.1.6 (2026-12-29)
 - Security: fixes from the skills.sh Snyk audit.
 - `hook --install` (and `--force`, which only works with it) now refuses unless stdin and stderr are a terminal, with the same message style as `capture`: it changes the user's repo, so an agent tool call, script or pipe cannot run it and nothing is written. Printing the hook (`hook`) and `hook --watch-once` are unchanged and need no terminal.

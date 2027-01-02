@@ -44,25 +44,35 @@ npx skills add iStep-AI/secret-guard
 
 ## Try it
 
-Ask your agent: *"Check my memory folder for leaked keys and clean it up."* Or run it yourself:
+Ask your agent: *"Check my memory folder for leaked keys."* The agent runs only the read-only commands:
 
 ```
 python3 secret_guard.py scan ./memory                 # report, values masked. exit 1 if any
-python3 secret_guard.py redact ./memory               # dry run: shows what would move
-python3 secret_guard.py redact ./memory --apply       # store in the vault, leave pointers
+python3 secret_guard.py redact ./memory               # dry run: shows what would move, changes nothing
 python3 secret_guard.py get --for-pipe openai-key-1   # print one value into a pipe (for scripts)
 python3 secret_guard.py list                          # names this tool stored
 ```
 
-Store a secret you have in hand (you run this yourself; the value goes to a hidden prompt, never to an agent):
+### Run these yourself in Terminal
+
+Everything below changes your secret store, your files or your repo. Since 0.1.7 each of these refuses to run without a terminal (stdin and stderr must be a TTY), so an agent tool call, a script or a pipe changes nothing. The agent's skill instructions do not include them.
+
+Move the secrets the dry run found into the vault and leave pointers:
 
 ```
-python3 secret_guard.py capture --name staging-db-password            # hidden prompt
-python3 secret_guard.py capture --name gh-token --from-clipboard --clear-clipboard
-python3 secret_guard.py capture --name gh-token --from-env GH_TOKEN   # names the variable, not the value
+python3 secret_guard.py redact ./memory --apply
 ```
 
-`capture` refuses to run without a terminal and has no option that takes the value on the command line, so an agent cannot feed it one.
+Store a secret you have in hand (the value goes to a hidden prompt, never to an agent). Never paste a secret into an agent chat; if you did, rotate it and store the new value this way:
+
+```
+python3 secret_guard.py set staging-db-password                       # hidden prompt
+python3 secret_guard.py set gh-token --from-clipboard --clear-clipboard
+python3 secret_guard.py set gh-token --from-env GH_TOKEN              # names the variable, not the value
+python3 secret_guard.py set staging-db-password --replace             # new value; the old one goes to quarantine
+```
+
+`set NAME` is the short form of `capture --name NAME`. It has no option that takes the value on the command line. `--replace` first writes a verified quarantine copy of the old value (if that fails, nothing changes) and prints the restore command.
 
 Remove a secret you stored (restorable, nothing is destroyed):
 
@@ -85,10 +95,13 @@ OPENAI_API_KEY="$(python3 secret_guard.py get --for-pipe openai-key-1)" ./run-th
 Block secrets from reaching git:
 
 ```
-python3 secret_guard.py hook --install --repo .       # pre-commit hook (needs a terminal: run it yourself)
+python3 secret_guard.py hook --install --repo .       # pre-commit hook (needs a terminal)
 python3 secret_guard.py scan --staged                  # what the hook runs
-python3 secret_guard.py hook --watch-once ./memory --apply   # one sweep from cron/launchd, no daemon
 ```
+
+It writes one file, `<repo>/.git/hooks/pre-commit`. An existing hook that is not ours is left alone unless you add `--force`, and then it is kept as `pre-commit.old`. To remove it, delete that file (with `--force`, also move `pre-commit.old` back).
+
+A regular sweep: `hook --watch-once ./memory` checks files changed since the last pass (add `--apply` to move what it finds). If you want it on a schedule, add it to cron, launchd or your own heartbeat yourself; it starts no daemon. This is the one write path that needs no terminal, because a schedule has none, so only set it up yourself.
 
 ## What it detects
 
@@ -132,7 +145,7 @@ Multi-line values and anything non-ASCII are stored base64 encoded (`b64:`), or 
 
 ## Privacy
 
-Everything runs on your machine. No network calls, no telemetry, no analytics. Scan and dry-run output shows the first characters and the length of a value, never the value. Only `get` prints one, and only to a pipe with `--for-pipe`, or to a terminal with `--show`. An agent should never be given a secret: use `capture` yourself, and rotate any secret you ever pasted into a chat.
+Everything runs on your machine. No network calls, no telemetry, no analytics. Scan and dry-run output shows the first characters and the length of a value, never the value. Only `get` prints one, and only to a pipe with `--for-pipe`, or to a terminal with `--show`. An agent should never be given a secret: use `set` yourself, and rotate any secret you ever pasted into a chat.
 
 ## Limits
 

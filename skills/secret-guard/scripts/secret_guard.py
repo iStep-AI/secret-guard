@@ -15,7 +15,8 @@ Commands:
   redact  <paths...> [--apply]  dry run by default; --apply stores and rewrites
   get     <account>             print one stored value (needs --for-pipe off a terminal, --show on one)
   list                          accounts this tool stored (names only)
-  delete  <account> --yes       remove one stored secret
+  set     <name>                YOU run this: store a secret typed at a hidden prompt
+  delete  <account> --yes       move one stored secret to quarantine (you, at a terminal)
   hook                          print or install a git pre-commit hook,
                                 or run a one-shot sweep of a folder
 
@@ -43,7 +44,7 @@ import tempfile
 import time
 import zlib
 
-VERSION = "0.1.6"
+VERSION = "0.1.7"
 DEFAULT_SERVICE = "secret-guard"
 IGNORE_MARK = "secret-guard:ignore"
 IGNORE_NEXT_MARK = "secret-guard:ignore-next-line"
@@ -997,7 +998,7 @@ def cmd_scan(args, vault=None):
     if findings:
         if not args.json:
             tail = ("secret-guard: %d possible secret(s) in %d file(s). Values are masked above.\n"
-                    "Fix: python3 %s redact <files> --apply   (or add `%s` to a line that is fine)"
+                    "Fix (run it yourself in your own terminal): python3 %s redact <files> --apply   (or add `%s` to a line that is fine)"
                     % (len(findings), len(files), os.path.abspath(__file__), IGNORE_MARK))
             print(tail, file=sys.stderr if args.quiet else sys.stdout)
         return EXIT_FOUND
@@ -1006,11 +1007,26 @@ def cmd_scan(args, vault=None):
     return EXIT_OK
 
 
+def _require_terminal(what: str, stdin_is_data: bool = False):
+    """Commands that change the secret store or a repo run only for a person at a terminal.
+
+    An agent tool call, a script or a pipe has no terminal, so it is refused and nothing changes.
+    When stdin carries the data (redact - --apply), only stderr has to be a terminal.
+    """
+    ok = sys.stderr.isatty() and (stdin_is_data or sys.stdin.isatty())
+    if not ok:
+        raise GuardError(f"{what} changes your secret store or files: run it yourself in your own terminal "
+                         "window. It refuses to run from an agent, a script or a pipe, so nothing was changed. "
+                         "(scan, list, redact without --apply and get --for-pipe need no terminal.)")
+
+
 def cmd_redact(args, vault=None):
     allow = load_allowlist(args.allowlist)
     home = args.home or default_home()
     if not args.paths:
         raise GuardError("redact needs at least one path (or - for stdin)")
+    if args.apply:
+        _require_terminal("redact --apply", stdin_is_data=args.paths == ["-"])
     vault = vault or choose_vault(args.vault, home)
     guard = Guard(vault, args.service, Index(home), allow)
     total, changed_files = 0, 0
@@ -1158,6 +1174,7 @@ def cmd_delete(args, vault=None):
     """Move one secret into a quarantine entry in the same vault. Nothing is destroyed."""
     if not args.yes:
         raise GuardError("delete moves the secret to quarantine (it can be restored). Re-run with --yes to confirm.")
+    _require_terminal("delete")
     home = args.home or default_home()
     index = Index(home)
     service, account = parse_ref(args.account, args.service)
@@ -1188,6 +1205,7 @@ def cmd_delete(args, vault=None):
 
 
 def cmd_restore(args, vault=None):
+    _require_terminal("restore")
     home = args.home or default_home()
     index = Index(home)
     ref = args.account
@@ -1252,6 +1270,9 @@ def cmd_capture(args, vault=None):
         raise GuardError("--name may only use letters, digits, '.', '_' and '-' (max 80 characters)")
     if args.from_env and args.from_clipboard:
         raise GuardError("choose one of --from-env and --from-clipboard (or neither for a hidden prompt)")
+    # Every capture mode writes the secret store (and --replace moves the old value), so the
+    # person runs it at their own terminal, also with --from-env / --from-clipboard.
+    _require_terminal("set/capture")
     home = args.home or default_home()
     if args.from_env:
         value = os.environ.get(args.from_env)
@@ -1457,13 +1478,22 @@ def build_parser():
     c.add_argument("--replace", action="store_true", help="overwrite an existing secret with this name")
     c.set_defaults(func=cmd_capture)
 
+    st = sub.add_parser("set", parents=[common],
+                        help="USER runs this: `set NAME` stores a secret typed at a hidden prompt (same as capture)")
+    st.add_argument("name", help="account name for the new secret, e.g. staging-db-password")
+    st.add_argument("--from-clipboard", action="store_true", help="read the value from the clipboard")
+    st.add_argument("--clear-clipboard", action="store_true", help="with --from-clipboard: clear it afterwards")
+    st.add_argument("--from-env", metavar="VAR", help="read the value from this environment variable (name only)")
+    st.add_argument("--replace", action="store_true", help="overwrite an existing secret with this name")
+    st.set_defaults(func=cmd_capture)
+
     h = sub.add_parser("hook", parents=[common],
                        help="print/install a git pre-commit hook, or sweep a folder once")
     h.add_argument("--install", action="store_true", help="write .git/hooks/pre-commit")
     h.add_argument("--repo", default=".", help="repository for --install (default: .)")
     h.add_argument("--force", action="store_true", help="replace a pre-commit hook that is not ours")
     h.add_argument("--watch-once", metavar="FOLDER",
-                   help="one pass over files changed since the last pass (run it from cron/launchd)")
+                   help="one pass over files changed since the last pass (report only unless --apply)")
     h.add_argument("--apply", action="store_true", help="with --watch-once: redact instead of report")
     h.set_defaults(func=cmd_hook)
     return p
