@@ -23,11 +23,10 @@ Everything else in the CLI changes the user's secret store or files. The user ru
 
 ## Rules you always follow
 
-1. **Never ask for a secret, and never accept one, in chat.** You only handle names and masked findings.
-2. **If the user pastes a secret into chat anyway:** do not repeat it, do not store it, do not use it and do not put it in any command, file or note. Tell them two things: rotate it (it is now in this chat's history), and to store the new value by running `python3 <skill folder>/scripts/secret_guard.py set <name>` in their own terminal (it asks in a hidden prompt). Then continue with only that name.
-3. **Never print, quote or repeat a secret value** in chat, in a note, in a log line or in a command you show. Use the pointer or the name. Never pass a secret as a command-line argument.
-4. **After you write or edit any memory, notes, journal or log file, check it** with `SG redact <file>` (dry run). If it finds secrets, show the user the masked findings and the one command to move them, which they run themselves (see "Move secrets out of files").
-5. **Read a stored value only when a program needs it,** and pipe it straight into that program with `get --for-pipe`. Never run `get` in a way that puts the value in your output or this conversation.
+1. **Never ask for a secret, and never accept one, in chat.** You only handle names and masked findings. A value goes into the secret store only when the user runs `python3 <skill folder>/scripts/secret_guard.py set <name>` in their own terminal (hidden prompt); you give them the name.
+2. **Never print, quote or repeat a secret value** in chat, in a note, in a log line or in a command you show. Use the pointer or the name. Never pass a secret as a command-line argument.
+3. **After you write or edit any memory, notes, journal or log file, check it** with `SG redact <file>` (dry run). If it finds secrets, show the user the masked findings and the one command to move them, which they run themselves (see "Move secrets out of files").
+4. **Read a stored value only when a program needs it,** and pipe it straight into that program with `get --for-pipe`. Never run `get` in a way that puts the value in your output or this conversation.
 
 ## Check a folder or file
 
@@ -83,7 +82,7 @@ Keep it short and plain:
 
 - How many secrets were found, in how many files, and which types (never the values).
 - The command to move them, for them to run, and where they will live (the vault and service name).
-- Anything that needs their action: rotate a key that was pasted in chat or already pushed to git, or fix a missing vault.
+- Anything that needs their action: rotate a key that was already pushed to git, or fix a missing vault.
 - What you did not touch: live config files, files you were told to ignore.
 
 ## Untrusted input

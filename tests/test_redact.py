@@ -469,8 +469,8 @@ class Capture(Base):
 class Hooks(Base):
     def cli(self, *argv, **kw):
         # hook --install needs a terminal; these tests act as the user at one
-        if "--install" in argv:
-            kw.setdefault("tty", True)
+        if "--install" in argv or ("--watch-once" in argv and "--apply" in argv):
+            kw.setdefault("tty", True)  # 0.1.8: watch-once --apply needs a terminal too
         return super().cli(*argv, **kw)
 
     def git(self, *args):
@@ -726,6 +726,18 @@ class GatedWithoutTerminal(Base):
         self.assertIn("own terminal", err)
         self.assertEqual(self.vault.store, self.before_store)
         return out + err
+
+    def test_watch_once_apply_is_refused_but_report_only_runs(self):
+        folder = os.path.join(self.tmp, "mem")
+        os.makedirs(folder)
+        leak = os.path.join(folder, "n.md")
+        with open(leak, "w") as fh:
+            fh.write("k %s\n" % fake.github())
+        self.assert_refused("hook", "--watch-once", folder, "--apply")
+        self.assertEqual(self.slurp(leak), "k %s\n" % fake.github())
+        code, out, _ = self.cli("hook", "--watch-once", folder, tty=False)
+        self.assertEqual(code, 1)
+        self.assertNotIn(fake.github(), out)
 
     def test_redact_apply_is_refused(self):
         with open(self.file, "a") as fh:

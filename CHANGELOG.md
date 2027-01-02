@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.8 (2027-01-02)
+- Security: the skills.sh rescan of 0.1.7 still flagged W007 (SKILL.md had a branch for a secret pasted into chat) and W013 (`hook --watch-once --apply` wrote without a terminal check).
+- SKILL.md: the pasted-secret branch is gone. The rule is only: never ask for or accept a secret in chat; a value goes into the store only when the user runs `set <name>` in their own terminal.
+- `hook --watch-once --apply` now needs a terminal like `redact --apply`. Without `--apply` it reports (masked) and changes nothing, so a schedule you set up yourself stays report-only.
+- Tests: 107 -> 108 (+1 skipped, unchanged). New: watch-once --apply refused without a terminal, report-only still runs. The existing watch-once test now acts as the user at a terminal for its --apply calls; no assertion changed.
+
 ## 0.1.7 (2027-01-02)
 - Security: fixes from the skills.sh Snyk audit (round 4).
 - SKILL.md: the agent runs only read-only commands: `scan`, `redact` (dry run), `list` and `get --for-pipe`. It never asks for or accepts a secret in chat; if the user pastes one, it does not echo, store or use it, and tells them to rotate it and run `set NAME` in their own terminal. `redact --apply`, `capture`/`set` (incl. `--replace`), `delete`, `restore`, `hook --install`/`--force` and any cron/launchd sweep are gone from the agent instructions; the README lists them under "Run these yourself in Terminal".

@@ -101,7 +101,7 @@ python3 secret_guard.py scan --staged                  # what the hook runs
 
 It writes one file, `<repo>/.git/hooks/pre-commit`. An existing hook that is not ours is left alone unless you add `--force`, and then it is kept as `pre-commit.old`. To remove it, delete that file (with `--force`, also move `pre-commit.old` back).
 
-A regular sweep: `hook --watch-once ./memory` checks files changed since the last pass (add `--apply` to move what it finds). If you want it on a schedule, add it to cron, launchd or your own heartbeat yourself; it starts no daemon. This is the one write path that needs no terminal, because a schedule has none, so only set it up yourself.
+A regular sweep: `hook --watch-once ./memory` reports (masked) secrets in files changed since the last applied pass; it changes nothing, so it can run from a schedule you set up yourself (cron, launchd). To move what it found, run `hook --watch-once ./memory --apply` or `redact ... --apply` in your own terminal: since 0.1.8 every write path needs a terminal. It starts no daemon.
 
 ## What it detects
 

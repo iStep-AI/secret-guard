@@ -44,7 +44,7 @@ import tempfile
 import time
 import zlib
 
-VERSION = "0.1.7"
+VERSION = "0.1.8"
 DEFAULT_SERVICE = "secret-guard"
 IGNORE_MARK = "secret-guard:ignore"
 IGNORE_NEXT_MARK = "secret-guard:ignore-next-line"
@@ -1367,8 +1367,8 @@ def cmd_hook(args, vault=None):
 
 
 def _watch_once(args, vault):
-    """One pass over a folder: files changed since the last --apply pass. For cron,
-    launchd or a heartbeat. No daemon."""
+    """One pass over a folder: files changed since the last --apply pass. No daemon. Without --apply it only reports
+    (masked); --apply writes the secret store and files, so it needs a person at a terminal like redact --apply."""
     folder = os.path.abspath(args.watch_once)
     if not os.path.isdir(folder):
         raise GuardError(f"not a folder: {args.watch_once}")
@@ -1383,6 +1383,7 @@ def _watch_once(args, vault):
     sub.json = False
     sub.quiet = False
     if args.apply:
+        _require_terminal("hook --watch-once --apply")
         allow = load_allowlist(args.allowlist)
         vault = vault or choose_vault(args.vault, home)
         guard = Guard(vault, args.service, index, allow)
